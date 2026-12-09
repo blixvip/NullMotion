@@ -461,6 +461,7 @@ document.addEventListener('keydown', event => {
   if (/INPUT|TEXTAREA|SELECT/.test(event.target.tagName) || $('reference-dialog').open) return;
   if (event.code === 'Space' && !event.target.closest('button,a')) { event.preventDefault(); togglePlay(); }
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') { event.preventDefault(); restoreHistory(event.shiftKey ? 'redo' : 'undo'); }
+  else if (event.ctrlKey && !event.metaKey && event.key.toLowerCase() === 'y') { event.preventDefault(); restoreHistory('redo'); }
 });
 document.addEventListener('visibilitychange', () => { if (document.hidden) { pause(); stopHover(); $('dialog-video').pause(); } });
 $('upload').addEventListener('change', async event => {
