@@ -291,7 +291,9 @@ main { flex: 1; min-width: 0; }
 }
 .search-box:focus-within { border-color: #3a3a40; }
 .search-box input { flex: 1; min-width: 0; background: none; border: 0; outline: none; font-size: 12px; }
-.upload-button { position: relative; cursor: pointer; }
+.upload-button { position: relative; overflow: hidden; cursor: pointer; }
+.upload-button input[type="file"] { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.upload-button:focus-within { outline: 2px solid currentColor; outline-offset: 2px; }
 
 .reference-tabs { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 8px; scrollbar-width: thin; }
 .reference-tab {
