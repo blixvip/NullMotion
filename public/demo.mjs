@@ -1,6 +1,7 @@
 import { buildScrap, scrapNames } from './scraps.mjs';
 import { buildDraft } from './drafts.mjs';
 import { HAND_BUILT, planSections } from './sections.mjs';
+import { coverCrop } from './export-geometry.mjs';
 
 // The full reference plays on top; below it, the super-simple HyperFrames drafts it grew
 // from — one per section. The draft for the section on screen follows the film exactly;
@@ -267,9 +268,7 @@ async function drawExportFrame(context, geometry, film, time) {
   context.fillStyle = '#0b0b0c'; context.fillRect(0, 0, geometry.width, geometry.height);
   const f = geometry.film;
   // Centered crop, like the page's object-fit: cover, so a vertical reference is not stretched.
-  const scaleToCover = Math.max(f.w / film.displayWidth, f.h / film.displayHeight);
-  const sourceW = f.w / scaleToCover, sourceH = f.h / scaleToCover;
-  const sourceX = (film.displayWidth - sourceW) / 2, sourceY = (film.displayHeight - sourceH) / 2;
+  const { sourceX, sourceY, sourceW, sourceH } = coverCrop(film.displayWidth, film.displayHeight, f);
   context.save(); rounded(f.x, f.y, f.w, f.h, 14 * scale); context.clip(); context.drawImage(film, sourceX, sourceY, sourceW, sourceH, f.x, f.y, f.w, f.h); context.restore();
   context.textBaseline = 'middle'; context.textAlign = 'center'; context.font = `500 ${12.5 * scale}px Inter, system-ui, sans-serif`;
   sections.forEach((section, index) => {
