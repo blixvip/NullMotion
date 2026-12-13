@@ -368,8 +368,9 @@ async function exportPreview(start = 0, end = Infinity, suffix = 'null-preview')
 
     // Capture every decoded frame. If encoding falls behind, pause the hidden film until it
     // catches up, so no frame is ever skipped.
-    const queue = []; let ended = false, lastKey = -Infinity, lastTime = -1, working = false, wake = null;
+    const queue = []; let ended = false, lastKey = -Infinity, lastTime = -1, working = false, wake = null, visibleStallMs = 0;
     const capture = (now, meta) => {
+      visibleStallMs = 0;
       if (meta.mediaTime >= end - 1e-3) { ended = true; film.pause(); wake?.(); return; }
       if (meta.mediaTime > lastTime) { lastTime = meta.mediaTime; queue.push({ time: meta.mediaTime, frame: new VideoFrame(film, { timestamp: Math.round(meta.mediaTime * 1e6) }) }); }
       if (queue.length >= 2) film.pause();
@@ -378,6 +379,7 @@ async function exportPreview(start = 0, end = Infinity, suffix = 'null-preview')
     };
     film.requestVideoFrameCallback(capture);
     film.onended = () => { ended = true; wake?.(); };
+    film.onerror = () => { failure = film.error || new Error('Video failed during export'); wake?.(); };
     film.playbackRate = .5; // headroom so the renderer never lets a frame slip by
     await film.play();
     const renderStartedAt = performance.now();
@@ -385,9 +387,18 @@ async function exportPreview(start = 0, end = Infinity, suffix = 'null-preview')
       if (!queue.length) {
         if (ended) break;
         if (film.paused && !working) film.play().catch(() => {});
+        const waitStart = performance.now();
         await new Promise(resolve => { wake = resolve; setTimeout(resolve, 250); }); wake = null;
+        if (!queue.length && !ended && !failure && document.visibilityState === 'visible') {
+          visibleStallMs += performance.now() - waitStart;
+          if (visibleStallMs >= 15000) {
+            failure = new Error('Export stalled waiting for video frames');
+            break;
+          }
+        }
         continue;
       }
+      visibleStallMs = 0;
       working = true;
       const { time, frame } = queue.shift();
       await drawExportFrame(context, geometry, frame, time); frame.close();
