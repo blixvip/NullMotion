@@ -96,7 +96,7 @@
       <button class="refresh" id="refreshButton" type="button">Refresh renders</button>
     </section>
     <div class="summary"><span id="summaryText">Loading renders…</span><span class="summary-tools"><button class="history-toggle" id="historyToggle" type="button" hidden>Show failed attempts</button><span id="updatedText"></span></span></div>
-    <section class="grid" id="renderGrid" aria-live="polite"></section>
+    <section class="grid" id="renderGrid"></section>
   </main>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <div class="prompt-modal" id="promptModal" aria-hidden="true">
@@ -115,6 +115,9 @@
     const historyToggle = document.getElementById("historyToggle");
     let showFailedAttempts = false;
     let latestJobs = [];
+    let hasLoaded = false;
+    let lastErrorState = "";
+    let pollTimer = null;
 
     function safeUrl(value) {
       if (!value) return "";
@@ -298,20 +301,46 @@
       historyToggle.textContent = showFailedAttempts ? "Hide failed attempts" : "Show failed attempts";
     }
 
-    async function refresh() {
-      refreshButton.disabled = true; refreshButton.textContent = "Refreshing…";
+    function jobsSignature(jobs) {
+      return jobs.map(function (job) { return jobId(job) + ":" + statusOf(job); }).join("|");
+    }
+
+    async function refresh(options) {
+      const background = Boolean(options && options.background);
+      if (!background) { refreshButton.disabled = true; refreshButton.textContent = "Refreshing…"; }
       try {
         const payload = await api("/api/v1/jobs");
         const jobs = Array.isArray(payload) ? payload : (payload.jobs || []);
-        latestJobs = jobs;
-        paintJobs();
+        const changed = !hasLoaded || lastErrorState !== "" || jobsSignature(jobs) !== jobsSignature(latestJobs);
+        if (hasLoaded) {
+          const prevStatus = new Map(latestJobs.map(function (job) { return [jobId(job), statusOf(job)]; }));
+          const newlyDone = jobs.filter(function (job) {
+            return statusOf(job) === "done" && prevStatus.get(jobId(job)) !== "done";
+          }).length;
+          if (newlyDone > 0) showToast(newlyDone === 1 ? "1 render finished" : newlyDone + " renders finished");
+        }
+        lastErrorState = "";
+        if (changed) {
+          latestJobs = jobs;
+          hasLoaded = true;
+          paintJobs();
+        }
         document.getElementById("updatedText").textContent = "Updated " + new Date().toLocaleTimeString([], { hour:"numeric", minute:"2-digit" });
         setBridge(true);
       } catch (error) {
-        grid.replaceChildren(emptyState(/401|403|pair|token|unauthorized/i.test(error.message) ? "Pair the local companion to see your renders." : "Start the local Null companion to load your render library."));
-        document.getElementById("summaryText").textContent = error.message;
+        const message = /401|403|pair|token|unauthorized/i.test(error.message) ? "Pair the local companion to see your renders." : "Start the local Null companion to load your render library.";
+        const errorKey = message + "|" + error.message;
+        if (!hasLoaded || lastErrorState !== errorKey) {
+          latestJobs = [];
+          hasLoaded = true;
+          lastErrorState = errorKey;
+          grid.replaceChildren(emptyState(message));
+          document.getElementById("summaryText").textContent = error.message;
+        }
         setBridge(false, /401|403|pair|token|unauthorized/i.test(error.message));
-      } finally { refreshButton.disabled = false; refreshButton.textContent = "Refresh renders"; }
+      } finally {
+        if (!background) { refreshButton.disabled = false; refreshButton.textContent = "Refresh renders"; }
+      }
     }
 
     historyToggle.addEventListener("click", function () { showFailedAttempts = !showFailedAttempts; paintJobs(); });
@@ -333,7 +362,18 @@
       } catch (error) { document.getElementById("summaryText").textContent = error.message; }
     }
 
-    refreshButton.onclick = refresh;
+    function startPolling() {
+      if (pollTimer || document.hidden) return;
+      pollTimer = window.setInterval(function () { refresh({ background: true }); }, 12000);
+    }
+
+    function stopPolling() {
+      if (!pollTimer) return;
+      window.clearInterval(pollTimer);
+      pollTimer = null;
+    }
+
+    refreshButton.onclick = function () { refresh({ background: false }); };
     document.getElementById("pairButton").onclick = pair;
     document.getElementById("promptClose").onclick = closePrompt;
     document.getElementById("promptModal").onclick = function (event) { if (event.target.id === "promptModal") closePrompt(); };
@@ -341,8 +381,12 @@
       navigator.clipboard.writeText(document.getElementById("promptText").textContent).then(function () { showToast("Production prompt copied"); });
     };
     window.addEventListener("keydown", function (event) { if (event.key === "Escape") closePrompt(); });
-    refresh();
-    window.setInterval(refresh, 12000);
+    document.addEventListener("visibilitychange", function () {
+      if (document.hidden) stopPolling();
+      else { refresh({ background: true }); startPolling(); }
+    });
+    refresh({ background: false });
+    startPolling();
   </script>
 </body>
 </html>
