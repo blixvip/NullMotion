@@ -287,9 +287,13 @@
     byId("saveState")?.classList.add("saving");
     if (byId("saveState")) byId("saveState").textContent = "Saving…";
     saveTimer = setTimeout(() => {
-      localStorage.setItem(PIPELINE_KEY, JSON.stringify({ version: PIPELINE_VERSION, updatedAt: new Date().toISOString(), stages }));
+      let saved = false;
+      try {
+        localStorage.setItem(PIPELINE_KEY, JSON.stringify({ version: PIPELINE_VERSION, updatedAt: new Date().toISOString(), stages }));
+        saved = true;
+      } catch (_) {}
       byId("saveState")?.classList.remove("saving");
-      if (byId("saveState")) byId("saveState").textContent = "Saved locally";
+      if (byId("saveState")) byId("saveState").textContent = saved ? "Saved locally" : "Not saved";
     }, 220);
   }
 
@@ -517,9 +521,16 @@
   function continuePlan() {
     if (!latestPlan) return;
     if (latestPlan.mode === "script") {
-      localStorage.setItem(SCRIPT_DRAFT_KEY, JSON.stringify({ script:latestPlan.source, duration:String(latestPlan.duration), format:"1920x1080", fps:"30", provider:byId("provider").value, density:byId("pacing").value, assetMode:"strict", renderMode:"high-end", guidance:`Use the edited director pipeline. ${planningGuidance().slice(0,3500)}` }));
+      try {
+        localStorage.setItem(SCRIPT_DRAFT_KEY, JSON.stringify({ script:latestPlan.source, duration:String(latestPlan.duration), format:"1920x1080", fps:"30", provider:byId("provider").value, density:byId("pacing").value, assetMode:"strict", renderMode:"high-end", guidance:`Use the edited director pipeline. ${planningGuidance().slice(0,3500)}` }));
+      } catch (_) {}
       location.href = "script.html";
-    } else { localStorage.setItem(PROMPT_HANDOFF_KEY, latestPlan.optimized.optimizedPrompt || latestPlan.source); location.href = "./"; }
+    } else {
+      try {
+        localStorage.setItem(PROMPT_HANDOFF_KEY, latestPlan.optimized.optimizedPrompt || latestPlan.source);
+      } catch (_) {}
+      location.href = "./";
+    }
   }
   function contractDeliveryLabel(value) {
     return ({

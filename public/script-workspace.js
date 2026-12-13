@@ -153,7 +153,9 @@
       renderMode: byId("renderMode").value,
       guidance: byId("guidance").value
     };
-    localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+    try {
+      localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+    } catch (_) {}
   }
 
   function restoreDraft() {
