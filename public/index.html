@@ -1095,11 +1095,11 @@
   <main id="sections"></main>
 
   <!-- Prompt modal: live preview + the exact prompt, one click to copy -->
-  <div class="modal" id="modal">
+  <div class="modal" id="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
     <div class="modal-card">
       <div class="modal-preview" id="modalPreview" data-w="1920" data-h="1080">
-        <button class="modal-x" id="modalX">×</button>
-        <iframe id="modalFrame" scrolling="no"></iframe>
+        <button class="modal-x" id="modalX" type="button" aria-label="Close template preview">×</button>
+        <iframe id="modalFrame" scrolling="no" title="Template preview"></iframe>
       </div>
       <div class="modal-right">
         <h3 id="modalTitle">Prompt</h3>
@@ -3841,7 +3841,9 @@
       modalFrame.style.width = w + "px"; modalFrame.style.height = h + "px";
       modalFrame.style.transform = `scale(${cw / w})`;
     }
+    let modalLastFocus = null;
     function openModal(t) {
+      modalLastFocus = document.activeElement;
       modalT = t;
       document.getElementById("modalTitle").textContent = t.name;
       document.getElementById("modalSub").textContent = `${t.use} · ${t.tag}`;
@@ -3850,11 +3852,21 @@
       download.href = templateSourceUrl(t);
       download.download = `${t.id}.html`;
       modalPreview.dataset.w = t.w; modalPreview.dataset.h = t.h;
+      modalFrame.title = `${t.name} preview`;
       modalFrame.src = templatePreviewUrl(t);
       modal.classList.add("show");
       requestAnimationFrame(fitModal);
+      document.getElementById("modalX")?.focus();
     }
-    function closeModal() { modal.classList.remove("show"); modalFrame.src = ""; modalT = null; }
+    function closeModal() {
+      if (!modal.classList.contains("show")) return;
+      modal.classList.remove("show");
+      modalFrame.src = "";
+      modalT = null;
+      const returnFocus = modalLastFocus;
+      modalLastFocus = null;
+      if (returnFocus && typeof returnFocus.focus === "function") returnFocus.focus();
+    }
     document.getElementById("modalX").onclick = closeModal;
     document.getElementById("modalCopy").onclick = () => modalT && copyProductionPrompt(modalT);
     document.getElementById("modalUse").onclick = () => { if (modalT) { useTemplate(modalT); closeModal(); } };
