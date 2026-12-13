@@ -363,8 +363,15 @@
     toastTimer = setTimeout(() => toast.classList.remove("show"), 2800);
   }
 
+  function readStore(key) {
+    try { return localStorage.getItem(key); } catch { return null; }
+  }
+  function writeStore(key, value) {
+    try { localStorage.setItem(key, value); } catch {}
+  }
+
   async function api(path, options = {}) {
-    const token = localStorage.getItem(TOKEN_KEY) || "";
+    const token = readStore(TOKEN_KEY) || "";
     const requestOptions = { ...options, headers: { ...(options.headers || {}) } };
     if (token) requestOptions.headers["X-Null-Bridge-Token"] = token;
     let response;
@@ -396,7 +403,7 @@
       const response = await fetch(`${API}/api/v1/pair`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code: code.trim() }) });
       const data = await response.json().catch(() => ({}));
       if (!response.ok || !data.token) throw new Error(data.error || "Pairing failed");
-      localStorage.setItem(TOKEN_KEY, data.token);
+      writeStore(TOKEN_KEY, data.token);
       showToast("Null companion paired");
       refreshBridgeStatus();
     } catch (error) { showToast(error.message || "Could not pair the companion"); }
