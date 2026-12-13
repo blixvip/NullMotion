@@ -84,3 +84,14 @@
 .present-mode .transport { display: none; }
 .present-mode .upper-workspace { grid-template-columns: 1fr; padding: 0; gap: 0; }
 .present-mode .canvas-wrap { height: 100vh; border: 0; border-radius: 0; background: #000; }
+.present-exit {
+  display: none;
+  position: absolute; top: 14px; right: 14px; z-index: 12;
+  align-items: center; gap: 6px; min-height: 36px; padding: 6px 12px;
+  border: 1px solid rgba(255, 255, 255, .28); border-radius: 8px;
+  background: rgba(0, 0, 0, .68); color: #fff; font-size: 12px; font-weight: 500;
+  cursor: pointer; transition: opacity .15s;
+}
+.present-mode .present-exit { display: inline-flex; }
+.canvas-wrap.is-playing .present-exit { opacity: 0; }
+.canvas-wrap.is-playing .present-exit:hover, .canvas-wrap.is-playing .present-exit:focus-visible { opacity: 1; }
