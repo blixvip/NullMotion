@@ -5,9 +5,11 @@
 import { spawn } from 'node:child_process';
 import { copyFile, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import { ensureMediaPrerequisites } from './preflight.mjs';
 
 const SHOWCASE = ['69614b10fa87', '227b019e7968', '5db95a3a7c73'];
 const root = new URL('../', import.meta.url), library = new URL('public/references/', root);
+ensureMediaPrerequisites(root);
 const out = new URL('showcase/', root), refs = new URL('references/', out), media = new URL('media/', out);
 const path = url => fileURLToPath(url);
 const ffmpeg = args => new Promise((resolve, reject) => {
