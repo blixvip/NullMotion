@@ -308,20 +308,23 @@
           escapeHtml(templateName(id)) + "</option>";
       }).join("");
       var enabled = segment.shouldRenderGraphic !== false;
+      var beatNum = index + 1;
+      var kickerId = "seg-" + beatNum + "-kicker";
+      var disabledAttr = enabled ? "" : " disabled";
       return '<article class="segment' + (enabled ? "" : " is-off") + '" data-index="' + index + '">' +
-        '<div class="segment-toggle"><input class="segment-enabled" type="checkbox" aria-label="Generate graphic for beat ' + (index + 1) + '"' + (enabled ? " checked" : "") + " /></div>" +
-        '<div class="segment-copy"><div class="segment-kicker">Beat ' + String(index + 1).padStart(2, "0") +
+        '<div class="segment-toggle"><input class="segment-enabled" type="checkbox" aria-label="Generate graphic for beat ' + beatNum + '"' + (enabled ? " checked" : "") + " /></div>" +
+        '<div class="segment-copy"><div class="segment-kicker" id="' + kickerId + '">Beat ' + String(beatNum).padStart(2, "0") +
         ' <span class="criticality ' + escapeHtml(segment.criticality || "medium") + '">' +
         escapeHtml(segment.criticality || "medium") + "</span> " + escapeHtml(segment.semanticCategory || "") +
         '</div><div class="spoken">' + escapeHtml(segment.text || "") + '</div><div class="why">' +
         escapeHtml(segment.whyGraphic || segment.visualRationale || segment.intent || "") + "</div></div>" +
         '<div class="segment-controls">' +
-        '<div class="field"><label>Starts at</label><input class="segment-start" type="number" min="0" max="' +
-        sequenceInfo.duration + '" step="0.1" value="' + (Number(segment.graphicStartTime) || 0) + '" /></div>' +
-        '<div class="field"><label>Duration</label><input class="segment-duration" type="number" min="3" max="7" step="0.1" value="' +
-        (Number(segment.graphicDuration) || 4) + '" /></div>' +
-        '<div class="field template-field"><label>Template</label><select class="segment-template">' + templateOptions + "</select></div>" +
-        '<div class="field prompt-field"><label>Motion direction</label><textarea class="segment-prompt" placeholder="Optional segment-specific direction">' +
+        '<div class="field"><label for="seg-' + beatNum + '-start">Starts at</label><input id="seg-' + beatNum + '-start" class="segment-start" type="number" min="0" max="' +
+        sequenceInfo.duration + '" step="0.1" value="' + (Number(segment.graphicStartTime) || 0) + '" aria-describedby="' + kickerId + '"' + disabledAttr + " /></div>" +
+        '<div class="field"><label for="seg-' + beatNum + '-duration">Duration</label><input id="seg-' + beatNum + '-duration" class="segment-duration" type="number" min="3" max="7" step="0.1" value="' +
+        (Number(segment.graphicDuration) || 4) + '" aria-describedby="' + kickerId + '"' + disabledAttr + " /></div>" +
+        '<div class="field template-field"><label for="seg-' + beatNum + '-template">Template</label><select id="seg-' + beatNum + '-template" class="segment-template" aria-describedby="' + kickerId + '"' + disabledAttr + ">" + templateOptions + "</select></div>" +
+        '<div class="field prompt-field"><label for="seg-' + beatNum + '-prompt">Motion direction</label><textarea id="seg-' + beatNum + '-prompt" class="segment-prompt" placeholder="Optional segment-specific direction" aria-describedby="' + kickerId + '"' + disabledAttr + ">" +
         escapeHtml(segment.customPrompt || segment.suggestedPromptEnhancements || "") + "</textarea></div></div></article>";
     }).join("");
 
@@ -330,6 +333,9 @@
       card.querySelector(".segment-enabled").onchange = function (event) {
         segment.shouldRenderGraphic = event.target.checked;
         card.classList.toggle("is-off", !event.target.checked);
+        Array.from(card.querySelectorAll(".segment-controls input, .segment-controls select, .segment-controls textarea")).forEach(function (control) {
+          control.disabled = !event.target.checked;
+        });
         renderSummary();
         renderTimeline();
       };
