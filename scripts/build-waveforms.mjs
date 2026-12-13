@@ -4,6 +4,7 @@
 import { spawn } from 'node:child_process';
 import { readFile, writeFile, access } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import { createPeakAccumulator, normalizePeaks } from './waveform.mjs';
 
 const RATE = 50, SAMPLE_RATE = 4000, WINDOW = SAMPLE_RATE / RATE;
 const root = new URL('../', import.meta.url);
@@ -12,18 +13,10 @@ const force = process.argv.includes('--force');
 function envelope(file) {
   return new Promise((resolve, reject) => {
     const ffmpeg = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-i', file, '-vn', '-ac', '1', '-ar', String(SAMPLE_RATE), '-f', 's16le', 'pipe:1']);
-    const peaks = []; let peak = 0, count = 0, carry = Buffer.alloc(0);
-    ffmpeg.stdout.on('data', chunk => {
-      const data = carry.length ? Buffer.concat([carry, chunk]) : chunk;
-      const usable = data.length - (data.length % 2);
-      for (let offset = 0; offset < usable; offset += 2) {
-        peak = Math.max(peak, Math.abs(data.readInt16LE(offset)));
-        if (++count === WINDOW) { peaks.push(peak); peak = 0; count = 0; }
-      }
-      carry = data.subarray(usable);
-    });
+    const acc = createPeakAccumulator(WINDOW);
+    ffmpeg.stdout.on('data', chunk => acc.push(chunk));
     ffmpeg.on('error', reject);
-    ffmpeg.on('close', code => code === 0 ? resolve(peaks) : reject(new Error(`ffmpeg exited ${code}`)));
+    ffmpeg.on('close', code => code === 0 ? resolve(acc.finish()) : reject(new Error(`ffmpeg exited ${code}`)));
   });
 }
 
@@ -33,8 +26,7 @@ for (const reference of catalog.references || []) {
   if (!force) { try { await access(output); continue; } catch {} }
   try {
     const peaks = await envelope(fileURLToPath(new URL(`.local-media/${reference.id}.mp4`, root)));
-    const max = Math.max(1, ...peaks);
-    await writeFile(output, JSON.stringify({ rate: RATE, peaks: peaks.map(value => Math.round(value / max * 100)) }));
+    await writeFile(output, JSON.stringify({ rate: RATE, peaks: normalizePeaks(peaks) }));
     console.log(`${reference.id}  ${peaks.length} peaks`);
   } catch (error) { console.warn(`${reference.id}  skipped: ${error.message}`); }
 }
