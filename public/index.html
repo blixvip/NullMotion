@@ -1687,17 +1687,44 @@
       }
     }
 
+    const overlayStack = [];
+    function syncOverlayInert() {
+      const top = overlayStack.at(-1)?.el || null;
+      Array.from(document.body.children).forEach(child => {
+        if (child.tagName === "SCRIPT" || child.tagName === "STYLE") return;
+        child.inert = Boolean(top && child !== top);
+      });
+    }
+    function openOverlay(el, initialFocus = null, onClose = null, trigger = null) {
+      if (!el) return;
+      const existing = overlayStack.findIndex(item => item.el === el);
+      if (existing !== -1) overlayStack.splice(existing, 1);
+      const restoreFocus = trigger || (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+      overlayStack.push({ el, restoreFocus, onClose });
+      el.classList.add("show");
+      el.setAttribute("aria-hidden", "false");
+      syncOverlayInert();
+      const target = initialFocus || el.querySelector("button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])");
+      if (target && typeof target.focus === "function") target.focus();
+    }
+    function closeOverlay(el) {
+      if (!el) return;
+      const idx = overlayStack.findIndex(item => item.el === el);
+      const entry = idx !== -1 ? overlayStack.splice(idx, 1)[0] : null;
+      el.classList.remove("show");
+      el.setAttribute("aria-hidden", "true");
+      syncOverlayInert();
+      if (entry?.restoreFocus && document.contains(entry.restoreFocus)) entry.restoreFocus.focus();
+    }
+
     function openTemplateManager() {
       const manager = document.getElementById("templateManagerModal");
-      manager.classList.add("show");
-      manager.setAttribute("aria-hidden", "false");
+      openOverlay(manager, document.getElementById("templateManagerClose"), closeTemplateManager);
       loadArchivedTemplates();
     }
 
     function closeTemplateManager() {
-      const manager = document.getElementById("templateManagerModal");
-      manager.classList.remove("show");
-      manager.setAttribute("aria-hidden", "true");
+      closeOverlay(document.getElementById("templateManagerModal"));
     }
 
     document.getElementById("addTemplateBtn").onclick = openTemplateManager;
@@ -1936,17 +1963,13 @@
       }
       drawCanvas.style.aspectRatio = `${width} / ${height}`;
       repaintSketch();
-      drawModal.classList.add("show");
-      drawModal.setAttribute("aria-hidden", "false");
-      document.getElementById("drawUndo").focus();
+      openOverlay(drawModal, document.getElementById("drawUndo"), closeDrawingPad);
     }
 
     function closeDrawingPad() {
-      drawModal.classList.remove("show");
-      drawModal.setAttribute("aria-hidden", "true");
+      closeOverlay(drawModal);
       drawDraft = null;
       drawPointerActive = false;
-      drawLayoutButton.focus();
     }
 
     document.querySelectorAll("[data-draw-tool]").forEach(button => {
@@ -2111,23 +2134,17 @@
     function openJobPrompt(job, trigger = null) {
       const prompt = exactJobPrompt(job);
       if (!prompt) { showToast("No generation prompt was saved for this render"); return; }
-      jobPromptRestoreFocus = trigger || document.activeElement;
       document.getElementById("jobPromptTitle").textContent = displayJobName(job);
       document.getElementById("jobPromptText").textContent = prompt;
       const modal = document.getElementById("jobPromptModal");
-      modal.classList.add("show");
-      modal.setAttribute("aria-hidden", "false");
-      document.getElementById("jobPromptClose").focus();
+      openOverlay(modal, document.getElementById("jobPromptClose"), closeJobPrompt, trigger);
     }
 
     function closeJobPrompt() {
       const modal = document.getElementById("jobPromptModal");
       if (!modal.classList.contains("show")) return;
-      modal.classList.remove("show");
-      modal.setAttribute("aria-hidden", "true");
       document.getElementById("jobPromptText").textContent = "";
-      if (jobPromptRestoreFocus && document.contains(jobPromptRestoreFocus)) jobPromptRestoreFocus.focus();
-      jobPromptRestoreFocus = null;
+      closeOverlay(modal);
     }
 
     document.getElementById("jobPromptClose").onclick = closeJobPrompt;
@@ -2718,17 +2735,16 @@
         showLiveRenderPreview(liveUrl, borrowedFrame || renderPreviewFrame);
       } else showLiveRenderPreview(liveUrl);
 
-      document.getElementById("renderPreviewClose").focus();
+      openOverlay(renderPreviewModal, document.getElementById("renderPreviewClose"), closeRenderPreview, trigger);
     }
 
     function closeRenderPreview() {
       if (!renderPreviewModal.classList.contains("show")) return;
       pauseRenderPreview();
       clearLivePreviewHandshake();
-      renderPreviewModal.classList.remove("show");
       renderPreviewModal.classList.remove("is-portrait");
-      renderPreviewModal.setAttribute("aria-hidden", "true");
       document.body.classList.remove("render-preview-open");
+      closeOverlay(renderPreviewModal);
       renderPreviewImage.onload = null;
       renderPreviewImage.removeAttribute("src");
       renderPreviewFrame.onload = null;
@@ -2775,12 +2791,7 @@
     });
     window.addEventListener("resize", fitRenderPreviewFrame);
     window.addEventListener("keydown", event => {
-      if (document.getElementById("jobPromptModal").classList.contains("show")) {
-        if (event.key === "Escape") closeJobPrompt();
-        return;
-      }
       if (!renderPreviewModal.classList.contains("show")) return;
-      if (event.key === "Escape") { closeRenderPreview(); return; }
       if (renderPreviewControls.classList.contains("is-live")) return;
       if (event.key === " ") {
         event.preventDefault();
@@ -3377,16 +3388,13 @@
       const brief = input.value.trim() || selectedTemplate?.name || "Attached visual brief";
       document.getElementById("variantModePrompt").textContent = brief;
       const modal = document.getElementById("variantModeModal");
-      modal.classList.add("show");
-      modal.setAttribute("aria-hidden", "false");
       document.body.classList.add("batch-screen-open");
-      document.getElementById("variantModeCreate").focus();
+      openOverlay(modal, document.getElementById("variantModeCreate"), closeVariantModePicker);
     }
 
     function closeVariantModePicker() {
       const modal = document.getElementById("variantModeModal");
-      modal.classList.remove("show");
-      modal.setAttribute("aria-hidden", "true");
+      closeOverlay(modal);
       if (!document.getElementById("qualitySweepScreen").classList.contains("show")) document.body.classList.remove("batch-screen-open");
     }
 
@@ -3400,16 +3408,12 @@
 
     function openVariationPicker() {
       const picker = document.getElementById("variationPicker");
-      picker.classList.add("show");
-      picker.setAttribute("aria-hidden", "false");
       document.body.classList.add("variation-picker-open");
-      document.getElementById("variationPickerClose").focus();
+      openOverlay(picker, document.getElementById("variationPickerClose"), closeVariationPicker);
     }
 
     function closeVariationPicker() {
-      const picker = document.getElementById("variationPicker");
-      picker.classList.remove("show");
-      picker.setAttribute("aria-hidden", "true");
+      closeOverlay(document.getElementById("variationPicker"));
       document.body.classList.remove("variation-picker-open");
     }
 
@@ -3764,11 +3768,6 @@
     document.getElementById("qualitySweepBtn").onclick = openQualitySweepScreen;
     document.getElementById("qualitySweepClose").onclick = closeQualitySweepScreen;
     document.getElementById("qualitySweepCreate").onclick = startQualitySweep;
-    window.addEventListener("keydown", event => {
-      if (event.key !== "Escape") return;
-      if (document.getElementById("variantModeModal").classList.contains("show")) closeVariantModePicker();
-      else if (document.getElementById("qualitySweepScreen").classList.contains("show")) closeQualitySweepScreen();
-    });
 
     function currentDesignOptions() {
       return null;
@@ -3859,7 +3858,17 @@
     document.getElementById("modalCopy").onclick = () => modalT && copyProductionPrompt(modalT);
     document.getElementById("modalUse").onclick = () => { if (modalT) { useTemplate(modalT); closeModal(); } };
     modal.addEventListener("click", e => { if (e.target === modal) closeModal(); });
-    window.addEventListener("keydown", e => { if (e.key === "Escape") { closeModal(); closeTemplateManager(); } });
+    window.addEventListener("keydown", e => {
+      if (e.key !== "Escape") return;
+      const top = overlayStack.at(-1);
+      if (top) {
+        top.onClose ? top.onClose() : closeOverlay(top.el);
+      } else if (document.getElementById("qualitySweepScreen").classList.contains("show")) {
+        closeQualitySweepScreen();
+      } else if (modal.classList.contains("show")) {
+        closeModal();
+      }
+    });
     window.addEventListener("resize", () => { if (modal.classList.contains("show")) fitModal(); });
 
     function updateThemeIndicator() {
