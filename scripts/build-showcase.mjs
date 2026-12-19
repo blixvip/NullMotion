@@ -3,12 +3,13 @@
 // library into showcase/references/, and re-encodes their videos (1080p H.264, web-sized)
 // plus an AAC track into showcase/media/. The rest of the library stays local and ignored.
 import { spawn } from 'node:child_process';
-import { copyFile, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { access, copyFile, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
 const SHOWCASE = ['69614b10fa87', '227b019e7968', '5db95a3a7c73'];
 const root = new URL('../', import.meta.url), library = new URL('public/references/', root);
-const out = new URL('showcase/', root), refs = new URL('references/', out), media = new URL('media/', out);
+const out = new URL('showcase/', root), tmpOut = new URL('showcase.tmp/', root);
+const refs = new URL('references/', tmpOut), media = new URL('media/', tmpOut);
 const path = url => fileURLToPath(url);
 const ffmpeg = args => new Promise((resolve, reject) => {
   const child = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', ...args], { stdio: 'inherit' });
@@ -17,7 +18,26 @@ const ffmpeg = args => new Promise((resolve, reject) => {
 const readJson = async name => JSON.parse(await readFile(new URL(name, library), 'utf8'));
 const pick = object => Object.fromEntries(SHOWCASE.filter(id => object[id]).map(id => [id, object[id]]));
 
-await rm(out, { recursive: true, force: true });
+const requiredInputs = [
+  ...['catalog.json', 'drafts.json', 'sections.json', 'cuts.json'].map(name => ({
+    label: `public/references/${name}`,
+    url: new URL(name, library),
+  })),
+  ...SHOWCASE.map(id => ({
+    label: `.local-media/${id}.mp4`,
+    url: new URL(`.local-media/${id}.mp4`, root),
+  })),
+];
+const missing = [];
+for (const item of requiredInputs) {
+  try { await access(item.url); } catch { missing.push(item.label); }
+}
+if (missing.length) {
+  console.error(`Cannot build showcase — missing inputs:\n  ${missing.join('\n  ')}`);
+  process.exit(1);
+}
+
+await rm(tmpOut, { recursive: true, force: true });
 await mkdir(refs, { recursive: true }); await mkdir(media, { recursive: true });
 
 const catalog = await readJson('catalog.json');
@@ -39,3 +59,5 @@ for (const id of SHOWCASE) {
   await ffmpeg(['-i', video, '-vn', '-c:a', 'copy', '-f', 'adts', path(new URL(`${id}.aac`, media))]);
   console.log('showcase', id);
 }
+await rm(out, { recursive: true, force: true });
+await rename(tmpOut, out);
