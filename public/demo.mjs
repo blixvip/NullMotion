@@ -347,6 +347,15 @@ async function exportPreview(start = 0, end = Infinity, suffix = 'null-preview')
   const reference = current, geometry = exportGeometry(), wasPlaying = !video.paused;
   start = Math.max(0, start); end = Math.min(reference.duration, end);
   if (!(end > start)) return;
+  const videoConfig = { codec: 'avc1.640033', width: geometry.width, height: geometry.height, bitrate: 24e6, framerate: 30, latencyMode: 'quality', avc: { format: 'avc' } };
+  if (typeof VideoEncoder.isConfigSupported === 'function') {
+    const videoSupport = await VideoEncoder.isConfigSupported(videoConfig);
+    if (!videoSupport?.supported) {
+      $('download-label').textContent = 'H.264 export unsupported';
+      setTimeout(() => { $('download-label').textContent = 'Download'; }, 3000);
+      return;
+    }
+  }
   exporting = true; $('download').disabled = true; $('download-label').textContent = 'Preparing…';
   let writable = null, writableClosed = false;
   if (typeof window.showSaveFilePicker === 'function') {
@@ -372,16 +381,21 @@ async function exportPreview(start = 0, end = Infinity, suffix = 'null-preview')
   let encoder;
   try {
     const [audio] = await Promise.all([referenceAudio(reference), new Promise((resolve, reject) => { film.onloadeddata = resolve; film.onerror = reject; })]);
+    let exportAudio = audio, audioUnsupported = false;
+    if (exportAudio && typeof AudioEncoder !== 'undefined' && typeof AudioEncoder.isConfigSupported === 'function') {
+      const audioSupport = await AudioEncoder.isConfigSupported({ codec: 'mp4a.40.2', sampleRate: exportAudio.sampleRate, numberOfChannels: exportAudio.numberOfChannels, bitrate: 192000 });
+      if (!audioSupport?.supported) { exportAudio = null; audioUnsupported = true; }
+    }
     if (start > 0) await new Promise(resolve => { film.onseeked = resolve; film.currentTime = start; });
     const muxer = new Mp4Muxer.Muxer({
       target: writable ? new Mp4Muxer.FileSystemWritableFileStreamTarget(writable) : new Mp4Muxer.ArrayBufferTarget(),
       fastStart: writable ? false : 'in-memory', firstTimestampBehavior: 'offset',
       video: { codec: 'avc', width: geometry.width, height: geometry.height },
-      ...(audio ? { audio: { codec: 'aac', numberOfChannels: audio.numberOfChannels, sampleRate: audio.sampleRate } } : {})
+      ...(exportAudio ? { audio: { codec: 'aac', numberOfChannels: exportAudio.numberOfChannels, sampleRate: exportAudio.sampleRate } } : {})
     });
     let failure = null;
     encoder = new VideoEncoder({ output: (chunk, meta) => muxer.addVideoChunk(chunk, meta), error: error => { failure = error; } });
-    encoder.configure({ codec: 'avc1.640033', width: geometry.width, height: geometry.height, bitrate: 24e6, framerate: 30, latencyMode: 'quality', avc: { format: 'avc' } });
+    encoder.configure(videoConfig);
 
     // Capture every decoded frame. If encoding falls behind, pause the hidden film until it
     // catches up, so no frame is ever skipped.
@@ -428,7 +442,7 @@ async function exportPreview(start = 0, end = Infinity, suffix = 'null-preview')
     queue.forEach(item => item.frame.close());
     if (failure) throw failure;
     await encoder.flush();
-    if (audio) { $('download-label').textContent = 'Adding sound…'; await encodeAudio(audio, muxer, start, Math.min(end, lastTime + 1 / 30)); }
+    if (exportAudio) { $('download-label').textContent = 'Adding sound…'; await encodeAudio(exportAudio, muxer, start, Math.min(end, lastTime + 1 / 30)); }
     muxer.finalize();
     if (writable) {
       await writable.close();
@@ -438,7 +452,12 @@ async function exportPreview(start = 0, end = Infinity, suffix = 'null-preview')
       save(url, `${fileName(reference)}-${suffix}.mp4`);
       setTimeout(() => URL.revokeObjectURL(url), 60000);
     }
-    $('download-label').textContent = 'Download';
+    if (audioUnsupported) {
+      $('download-label').textContent = 'Saved without sound';
+      setTimeout(() => { $('download-label').textContent = 'Download'; }, 3000);
+    } else {
+      $('download-label').textContent = 'Download';
+    }
   } catch (error) {
     if (writable && !writableClosed) await writable.abort().catch(() => {});
     console.error('Export failed', error);
