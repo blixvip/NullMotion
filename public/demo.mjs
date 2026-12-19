@@ -120,10 +120,16 @@ function load(reference) {
   document.querySelectorAll('.video-card').forEach(card => card.classList.toggle('current', card.dataset.id === reference.id));
   history.replaceState(null, '', reference.id === HAND_BUILT.id ? '/' : `/?v=${encodeURIComponent(reference.id)}`);
   buildSections();
+  syncPlayButton();
   if (!reducedMotion) playPreview();
 }
 
 // ---------- Controls ----------
+function syncPlayButton() {
+  $('final-toggle').setAttribute('aria-label', video.paused ? 'Play' : 'Pause');
+}
+video.addEventListener('play', syncPlayButton);
+video.addEventListener('pause', syncPlayButton);
 function seekFrom(event) {
   const layout = spans(), x = event.clientX - $('strip').getBoundingClientRect().left;
   let index = layout.findIndex(box => x < box.left + box.width + 3);
@@ -138,8 +144,8 @@ for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) $('stri
 $('seek').addEventListener('input', () => { video.currentTime = Number($('seek').value); render(); });
 $('final-toggle').addEventListener('click', () => {
   if (exporting) return;
-  if (video.paused) video.play().catch(() => {}); else video.pause();
-  $('final-toggle').setAttribute('aria-label', video.paused ? 'Play' : 'Pause');
+  if (video.paused) video.play().catch(syncPlayButton); else video.pause();
+  syncPlayButton();
 });
 // ---------- Sound ----------
 // Browsers refuse autoplay with sound, so only a visitor who has already asked for sound
@@ -158,9 +164,9 @@ function soundSync() {
 }
 function playPreview() {
   video.play().catch(error => {
-    if (video.muted || error?.name !== 'NotAllowedError') return;
+    if (video.muted || error?.name !== 'NotAllowedError') { syncPlayButton(); return; }
     video.muted = true; soundBlocked = true; soundSync(); // muted fallback now, saved sound for the next click
-    video.play().catch(() => {});
+    video.play().catch(syncPlayButton);
   });
 }
 
