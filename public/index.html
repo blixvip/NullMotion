@@ -1823,11 +1823,18 @@
       b.classList.add("active"); backend = b.dataset.be;
     });
 
+    function readStore(key) {
+      try { return localStorage.getItem(key); } catch { return null; }
+    }
+    function writeStore(key, value) {
+      try { localStorage.setItem(key, value); } catch {}
+    }
+
     const providerSelect = document.getElementById("providerSelect");
-    const savedProvider = localStorage.getItem(PROVIDER_KEY);
+    const savedProvider = readStore(PROVIDER_KEY);
     if (["codex", "claude", "anthropic"].includes(savedProvider)) providerSelect.value = savedProvider;
     providerSelect.addEventListener("change", () => {
-      localStorage.setItem(PROVIDER_KEY, providerSelect.value);
+      writeStore(PROVIDER_KEY, providerSelect.value);
       showToast(`${providerSelect.options[providerSelect.selectedIndex].text} selected`);
     });
 
@@ -2045,7 +2052,7 @@
     drawModal.addEventListener("click", event => { if (event.target === drawModal) closeDrawingPad(); });
 
     async function api(path, options = {}) {
-      const token = localStorage.getItem(BRIDGE_TOKEN_KEY) || "";
+      const token = readStore(BRIDGE_TOKEN_KEY) || "";
       const requestOptions = { ...options, headers: { ...(options.headers || {}) } };
       if (token) requestOptions.headers["X-Null-Bridge-Token"] = token;
       const method = String(requestOptions.method || "GET").toUpperCase();
