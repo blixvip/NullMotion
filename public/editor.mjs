@@ -434,7 +434,19 @@ $('wave-lane').addEventListener('pointerdown', event => {
 });
 $('mute').addEventListener('click', () => { video.muted = !video.muted; $('mute').setAttribute('aria-pressed', video.muted); $('mute').setAttribute('aria-label', video.muted ? 'Unmute reference audio' : 'Mute reference audio'); document.querySelector('.mute-slash').hidden = !video.muted; });
 $('fullscreen').addEventListener('click', () => { if (document.fullscreenElement) document.exitFullscreen(); else $('canvas-wrap').requestFullscreen?.().catch(() => toast('Fullscreen is unavailable in this browser.')); });
-$('present').addEventListener('click', () => { document.body.classList.add('present-mode'); toast('Presentation view · press Esc to exit'); });
+function setPresent(on) {
+  const active = document.body.classList.contains('present-mode');
+  if (on === active) return;
+  document.body.classList.toggle('present-mode', on);
+  if (on) {
+    $('present-exit')?.focus();
+    toast('Presentation view · press Esc to exit');
+  } else {
+    $('present')?.focus();
+  }
+}
+$('present').addEventListener('click', () => setPresent(true));
+$('present-exit').addEventListener('click', () => setPresent(false));
 $('undo').addEventListener('click', () => restoreHistory('undo')); $('redo').addEventListener('click', () => restoreHistory('redo'));
 $('reset-demo').addEventListener('click', loadDemo);
 $('remove-clip').addEventListener('click', removeClip);
@@ -457,7 +469,7 @@ $('reference-dialog').addEventListener('close', () => { $('dialog-video').pause(
 $('dialog-video').addEventListener('timeupdate', () => { if (state.dialogSegment && $('dialog-video').currentTime >= state.dialogSegment.out) $('dialog-video').pause(); });
 $('dialog-add').addEventListener('click', () => { addSegment(state.dialogSegment, state.clips.length ? state.selected + 1 : 0); closeReference(); });
 document.addEventListener('keydown', event => {
-  if (event.key === 'Escape') document.body.classList.remove('present-mode');
+  if (event.key === 'Escape') setPresent(false);
   if (/INPUT|TEXTAREA|SELECT/.test(event.target.tagName) || $('reference-dialog').open) return;
   if (event.code === 'Space' && !event.target.closest('button,a')) { event.preventDefault(); togglePlay(); }
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') { event.preventDefault(); restoreHistory(event.shiftKey ? 'redo' : 'undo'); }
