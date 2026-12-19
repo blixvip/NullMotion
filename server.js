@@ -137,7 +137,19 @@ async function handle(request, response) {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const port = Number(process.env.PORT || 4343);
+  const rawPort = process.env.PORT ?? '4343';
+  const port = /^\d+$/.test(rawPort) ? Number.parseInt(rawPort, 10) : NaN;
+  if (!(port >= 0 && port <= 65535)) {
+    console.error(`PORT must be a number between 0 and 65535 (got "${rawPort}").`);
+    process.exit(1);
+  }
   const host = process.env.HOST || '127.0.0.1';
-  createApp().listen(port, host, () => console.log(`Null UI: http://${host}:${port}`));
+  const server = createApp();
+  server.on('error', error => {
+    if (error.code === 'EADDRINUSE') console.error(`Port ${port} is already in use. Stop the other server or run with PORT=${port + 1}.`);
+    else if (error.code === 'EACCES') console.error(`No permission to listen on port ${port}. Try a port above 1024, e.g. PORT=4343.`);
+    else throw error;
+    process.exit(1);
+  });
+  server.listen(port, host, () => console.log(`Null UI: http://${host}:${port}`));
 }

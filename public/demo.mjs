@@ -1,6 +1,7 @@
 import { buildScrap, scrapNames } from './scraps.mjs';
 import { buildDraft } from './drafts.mjs';
 import { HAND_BUILT, planSections } from './sections.mjs';
+import { coverCrop } from './export-geometry.mjs';
 
 // The full reference plays on top; below it, the super-simple HyperFrames drafts it grew
 // from — one per section. The draft for the section on screen follows the film exactly;
@@ -87,16 +88,28 @@ function renderLibrary() {
     card.querySelector('.video-name').textContent = reference.name;
     card.addEventListener('click', () => { load(reference); scrollTo({ top: 0, behavior: reducedMotion ? 'instant' : 'smooth' }); });
     card.addEventListener('mouseenter', () => hoverPreview(card, reference));
-    card.addEventListener('mouseleave', () => card.querySelector('video')?.remove());
+    card.addEventListener('mouseleave', stopHover);
     item.append(card);
     return item;
   }));
   $('library-count').textContent = `${references.length} references`;
 }
+let hoveredVideo = null;
+function stopHover() {
+  if (hoveredVideo) {
+    hoveredVideo.pause();
+    hoveredVideo.removeAttribute('src');
+    hoveredVideo.load();
+    hoveredVideo.remove();
+    hoveredVideo = null;
+  }
+}
 function hoverPreview(card, reference) {
   if (reducedMotion || !matchMedia('(hover: hover)').matches) return;
+  stopHover();
   const player = Object.assign(document.createElement('video'), { muted: true, playsInline: true, loop: true, preload: 'metadata', src: reference.src });
-  player.addEventListener('loadedmetadata', () => { player.currentTime = Math.min(reference.duration * .3, 4); player.play().catch(() => {}); });
+  hoveredVideo = player;
+  player.addEventListener('loadedmetadata', () => { if (hoveredVideo === player) { player.currentTime = Math.min(reference.duration * .3, 4); player.play().catch(() => {}); } });
   card.querySelector('.video-thumb').append(player);
 }
 
@@ -108,10 +121,16 @@ function load(reference) {
   document.querySelectorAll('.video-card').forEach(card => card.classList.toggle('current', card.dataset.id === reference.id));
   history.replaceState(null, '', reference.id === HAND_BUILT.id ? '/' : `/?v=${encodeURIComponent(reference.id)}`);
   buildSections();
+  syncPlayButton();
   if (!reducedMotion) playPreview();
 }
 
 // ---------- Controls ----------
+function syncPlayButton() {
+  $('final-toggle').setAttribute('aria-label', video.paused ? 'Play' : 'Pause');
+}
+video.addEventListener('play', syncPlayButton);
+video.addEventListener('pause', syncPlayButton);
 function seekFrom(event) {
   const layout = spans(), x = event.clientX - $('strip').getBoundingClientRect().left;
   let index = layout.findIndex(box => x < box.left + box.width + 3);
@@ -122,12 +141,12 @@ function seekFrom(event) {
 }
 $('strip').addEventListener('pointerdown', event => { if (exporting) return; dragging = true; $('strip').setPointerCapture(event.pointerId); seekFrom(event); });
 $('strip').addEventListener('pointermove', event => { if (dragging) seekFrom(event); });
-$('strip').addEventListener('pointerup', () => { dragging = false; });
+for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) $('strip').addEventListener(type, () => { dragging = false; });
 $('seek').addEventListener('input', () => { video.currentTime = Number($('seek').value); render(); });
 $('final-toggle').addEventListener('click', () => {
   if (exporting) return;
-  if (video.paused) video.play().catch(() => {}); else video.pause();
-  $('final-toggle').setAttribute('aria-label', video.paused ? 'Play' : 'Pause');
+  if (video.paused) video.play().catch(syncPlayButton); else video.pause();
+  syncPlayButton();
 });
 // ---------- Sound ----------
 // Browsers refuse autoplay with sound, so only a visitor who has already asked for sound
@@ -146,9 +165,9 @@ function soundSync() {
 }
 function playPreview() {
   video.play().catch(error => {
-    if (video.muted || error?.name !== 'NotAllowedError') return;
+    if (video.muted || error?.name !== 'NotAllowedError') { syncPlayButton(); return; }
     video.muted = true; soundBlocked = true; soundSync(); // muted fallback now, saved sound for the next click
-    video.play().catch(() => {});
+    video.play().catch(syncPlayButton);
   });
 }
 
@@ -267,9 +286,7 @@ async function drawExportFrame(context, geometry, film, time) {
   context.fillStyle = '#0b0b0c'; context.fillRect(0, 0, geometry.width, geometry.height);
   const f = geometry.film;
   // Centered crop, like the page's object-fit: cover, so a vertical reference is not stretched.
-  const scaleToCover = Math.max(f.w / film.displayWidth, f.h / film.displayHeight);
-  const sourceW = f.w / scaleToCover, sourceH = f.h / scaleToCover;
-  const sourceX = (film.displayWidth - sourceW) / 2, sourceY = (film.displayHeight - sourceH) / 2;
+  const { sourceX, sourceY, sourceW, sourceH } = coverCrop(film.displayWidth, film.displayHeight, f);
   context.save(); rounded(f.x, f.y, f.w, f.h, 14 * scale); context.clip(); context.drawImage(film, sourceX, sourceY, sourceW, sourceH, f.x, f.y, f.w, f.h); context.restore();
   context.textBaseline = 'middle'; context.textAlign = 'center'; context.font = `500 ${12.5 * scale}px Inter, system-ui, sans-serif`;
   sections.forEach((section, index) => {
@@ -330,6 +347,15 @@ async function exportPreview(start = 0, end = Infinity, suffix = 'null-preview')
   const reference = current, geometry = exportGeometry(), wasPlaying = !video.paused;
   start = Math.max(0, start); end = Math.min(reference.duration, end);
   if (!(end > start)) return;
+  const videoConfig = { codec: 'avc1.640033', width: geometry.width, height: geometry.height, bitrate: 24e6, framerate: 30, latencyMode: 'quality', avc: { format: 'avc' } };
+  if (typeof VideoEncoder.isConfigSupported === 'function') {
+    const videoSupport = await VideoEncoder.isConfigSupported(videoConfig);
+    if (!videoSupport?.supported) {
+      $('download-label').textContent = 'H.264 export unsupported';
+      setTimeout(() => { $('download-label').textContent = 'Download'; }, 3000);
+      return;
+    }
+  }
   exporting = true; $('download').disabled = true; $('download-label').textContent = 'Preparing…';
   let writable = null, writableClosed = false;
   if (typeof window.showSaveFilePicker === 'function') {
@@ -355,21 +381,27 @@ async function exportPreview(start = 0, end = Infinity, suffix = 'null-preview')
   let encoder;
   try {
     const [audio] = await Promise.all([referenceAudio(reference), new Promise((resolve, reject) => { film.onloadeddata = resolve; film.onerror = reject; })]);
+    let exportAudio = audio, audioUnsupported = false;
+    if (exportAudio && typeof AudioEncoder !== 'undefined' && typeof AudioEncoder.isConfigSupported === 'function') {
+      const audioSupport = await AudioEncoder.isConfigSupported({ codec: 'mp4a.40.2', sampleRate: exportAudio.sampleRate, numberOfChannels: exportAudio.numberOfChannels, bitrate: 192000 });
+      if (!audioSupport?.supported) { exportAudio = null; audioUnsupported = true; }
+    }
     if (start > 0) await new Promise(resolve => { film.onseeked = resolve; film.currentTime = start; });
     const muxer = new Mp4Muxer.Muxer({
       target: writable ? new Mp4Muxer.FileSystemWritableFileStreamTarget(writable) : new Mp4Muxer.ArrayBufferTarget(),
       fastStart: writable ? false : 'in-memory', firstTimestampBehavior: 'offset',
       video: { codec: 'avc', width: geometry.width, height: geometry.height },
-      ...(audio ? { audio: { codec: 'aac', numberOfChannels: audio.numberOfChannels, sampleRate: audio.sampleRate } } : {})
+      ...(exportAudio ? { audio: { codec: 'aac', numberOfChannels: exportAudio.numberOfChannels, sampleRate: exportAudio.sampleRate } } : {})
     });
     let failure = null;
     encoder = new VideoEncoder({ output: (chunk, meta) => muxer.addVideoChunk(chunk, meta), error: error => { failure = error; } });
-    encoder.configure({ codec: 'avc1.640033', width: geometry.width, height: geometry.height, bitrate: 24e6, framerate: 30, latencyMode: 'quality', avc: { format: 'avc' } });
+    encoder.configure(videoConfig);
 
     // Capture every decoded frame. If encoding falls behind, pause the hidden film until it
     // catches up, so no frame is ever skipped.
-    const queue = []; let ended = false, lastKey = -Infinity, lastTime = -1, working = false, wake = null;
+    const queue = []; let ended = false, lastKey = -Infinity, lastTime = -1, working = false, wake = null, visibleStallMs = 0;
     const capture = (now, meta) => {
+      visibleStallMs = 0;
       if (meta.mediaTime >= end - 1e-3) { ended = true; film.pause(); wake?.(); return; }
       if (meta.mediaTime > lastTime) { lastTime = meta.mediaTime; queue.push({ time: meta.mediaTime, frame: new VideoFrame(film, { timestamp: Math.round(meta.mediaTime * 1e6) }) }); }
       if (queue.length >= 2) film.pause();
@@ -378,6 +410,7 @@ async function exportPreview(start = 0, end = Infinity, suffix = 'null-preview')
     };
     film.requestVideoFrameCallback(capture);
     film.onended = () => { ended = true; wake?.(); };
+    film.onerror = () => { failure = film.error || new Error('Video failed during export'); wake?.(); };
     film.playbackRate = .5; // headroom so the renderer never lets a frame slip by
     await film.play();
     const renderStartedAt = performance.now();
@@ -385,9 +418,18 @@ async function exportPreview(start = 0, end = Infinity, suffix = 'null-preview')
       if (!queue.length) {
         if (ended) break;
         if (film.paused && !working) film.play().catch(() => {});
+        const waitStart = performance.now();
         await new Promise(resolve => { wake = resolve; setTimeout(resolve, 250); }); wake = null;
+        if (!queue.length && !ended && !failure && document.visibilityState === 'visible') {
+          visibleStallMs += performance.now() - waitStart;
+          if (visibleStallMs >= 15000) {
+            failure = new Error('Export stalled waiting for video frames');
+            break;
+          }
+        }
         continue;
       }
+      visibleStallMs = 0;
       working = true;
       const { time, frame } = queue.shift();
       await drawExportFrame(context, geometry, frame, time); frame.close();
@@ -411,7 +453,7 @@ async function exportPreview(start = 0, end = Infinity, suffix = 'null-preview')
     queue.forEach(item => item.frame.close());
     if (failure) throw failure;
     await encoder.flush();
-    if (audio) { $('download-label').textContent = 'Adding sound…'; await encodeAudio(audio, muxer, start, Math.min(end, lastTime + 1 / 30)); }
+    if (exportAudio) { $('download-label').textContent = 'Adding sound…'; await encodeAudio(exportAudio, muxer, start, Math.min(end, lastTime + 1 / 30)); }
     muxer.finalize();
     if (writable) {
       await writable.close();
@@ -421,7 +463,12 @@ async function exportPreview(start = 0, end = Infinity, suffix = 'null-preview')
       save(url, `${fileName(reference)}-${suffix}.mp4`);
       setTimeout(() => URL.revokeObjectURL(url), 60000);
     }
-    $('download-label').textContent = 'Download';
+    if (audioUnsupported) {
+      $('download-label').textContent = 'Saved without sound';
+      setTimeout(() => { $('download-label').textContent = 'Download'; }, 3000);
+    } else {
+      $('download-label').textContent = 'Download';
+    }
   } catch (error) {
     if (writable && !writableClosed) await writable.abort().catch(() => {});
     console.error('Export failed', error);

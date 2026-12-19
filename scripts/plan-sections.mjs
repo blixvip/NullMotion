@@ -34,19 +34,28 @@ function plan(duration, cuts) {
 const catalog = JSON.parse(await readFile(new URL('public/references/catalog.json', root), 'utf8'));
 const policy = JSON.parse(await readFile(new URL('data/reference-policy.json', root), 'utf8'));
 await mkdir(new URL('.artifacts/sections/', root), { recursive: true });
-const result = {}, allCuts = {};
+const result = {}, allCuts = {}, failures = [];
 for (const reference of catalog.references) {
   if (policy.excluded?.[reference.id]) continue;
   const file = fileURLToPath(new URL(`.local-media/${reference.id}.mp4`, root));
-  const cuts = await sceneCuts(file);
-  allCuts[reference.id] = cuts.map(cut => +cut.toFixed(2));
-  const sections = plan(reference.duration, cuts);
-  result[reference.id] = sections;
-  const times = sections.flatMap(({ start, end }) => [start + (end - start) * .3, start + (end - start) * .8]);
-  const select = times.map(t => `lt(prev_t\\,${t.toFixed(2)})*gte(t\\,${t.toFixed(2)})`).join('+');
-  await run(['-y', '-loglevel', 'error', '-i', file, '-an', '-vf', `select='${select}',scale=320:-2,tile=2x${sections.length}:padding=4`, '-frames:v', '1', '-vsync', 'vfr',
-    fileURLToPath(new URL(`.artifacts/sections/${reference.id}.jpg`, root))]);
-  console.log(reference.id, sections.map(s => `${s.start}-${s.end}`).join(' '));
+  try {
+    const cuts = await sceneCuts(file);
+    const sections = plan(reference.duration, cuts);
+    const times = sections.flatMap(({ start, end }) => [start + (end - start) * .3, start + (end - start) * .8]);
+    const select = times.map(t => `lt(prev_t\\,${t.toFixed(2)})*gte(t\\,${t.toFixed(2)})`).join('+');
+    await run(['-y', '-loglevel', 'error', '-i', file, '-an', '-vf', `select='${select}',scale=320:-2,tile=2x${sections.length}:padding=4`, '-frames:v', '1', '-vsync', 'vfr',
+      fileURLToPath(new URL(`.artifacts/sections/${reference.id}.jpg`, root))]);
+    allCuts[reference.id] = cuts.map(cut => +cut.toFixed(2));
+    result[reference.id] = sections;
+    console.log(reference.id, sections.map(s => `${s.start}-${s.end}`).join(' '));
+  } catch (error) {
+    failures.push({ id: reference.id, message: error.message });
+    console.warn(`${reference.id}  skipped: ${error.message}`);
+  }
 }
 await writeFile(new URL('public/references/sections.json', root), JSON.stringify(result, null, 1));
 await writeFile(new URL('public/references/cuts.json', root), JSON.stringify(allCuts));
+if (failures.length) {
+  console.error(`Skipped ${failures.length} reference(s): ${failures.map(item => `${item.id} (${item.message})`).join(', ')}`);
+  process.exitCode = 1;
+}
