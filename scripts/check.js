@@ -24,8 +24,19 @@ async function check(directory) {
   }
 }
 await check(new URL('../public/', import.meta.url));
-for (const filename of ['server.js', 'media.js', 'scripts/check.js']) {
-  const result = spawnSync(process.execPath, ['--check', filename], { stdio: 'inherit' });
+const nodeFiles = ['server.js', 'media.js'];
+for (const directory of ['scripts', 'test']) {
+  for (const entry of await readdir(new URL(`../${directory}/`, import.meta.url))) {
+    if (/\.(?:js|mjs)$/.test(entry)) nodeFiles.push(`${directory}/${entry}`);
+  }
+}
+for (const filename of nodeFiles) {
+  const result = spawnSync(process.execPath, ['--check', fileURLToPath(new URL(`../${filename}`, import.meta.url))], { stdio: 'inherit' });
   if (result.status) process.exit(result.status);
 }
-console.log(`Checked ${count} UI files; no personal companion URLs.`);
+const python = spawnSync('python3', ['--version']);
+if (!python.error) {
+  const compiled = spawnSync('python3', ['-c', 'import ast,sys; ast.parse(open(sys.argv[1]).read())', fileURLToPath(new URL('./import-motionclone.py', import.meta.url))], { stdio: 'inherit' });
+  if (compiled.status) process.exit(compiled.status);
+}
+console.log(`Checked ${count} UI files and ${nodeFiles.length} Node files; no personal companion URLs.`);
