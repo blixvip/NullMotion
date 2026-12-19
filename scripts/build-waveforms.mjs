@@ -4,10 +4,12 @@
 import { spawn } from 'node:child_process';
 import { readFile, writeFile, access } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import { ensureMediaPrerequisites } from './preflight.mjs';
 import { createPeakAccumulator, normalizePeaks } from './waveform.mjs';
 
 const RATE = 50, SAMPLE_RATE = 4000, WINDOW = SAMPLE_RATE / RATE;
 const root = new URL('../', import.meta.url);
+ensureMediaPrerequisites(root);
 const force = process.argv.includes('--force');
 
 function envelope(file) {

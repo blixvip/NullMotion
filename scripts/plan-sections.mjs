@@ -5,8 +5,10 @@
 import { spawn } from 'node:child_process';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import { ensureMediaPrerequisites } from './preflight.mjs';
 
 const root = new URL('../', import.meta.url);
+ensureMediaPrerequisites(root);
 const run = (args, collect = false) => new Promise((resolve, reject) => {
   const child = spawn('ffmpeg', ['-hide_banner', ...args]);
   let log = ''; child.stderr.on('data', chunk => { if (collect) log += chunk; });
