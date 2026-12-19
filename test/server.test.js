@@ -315,3 +315,34 @@ test('request handler destroys response when error occurs after headers are sent
   assert.equal(health.status, 200);
 });
 
+
+test('static files and showcase media return ETag/Last-Modified, 304 on If-None-Match, and 200 on stale If-Range', async t => {
+  const server = createApp().listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  const demoFirst = await fetch(base + '/demo.html');
+  assert.equal(demoFirst.status, 200);
+  const demoEtag = demoFirst.headers.get('etag');
+  assert.ok(demoEtag);
+  assert.ok(demoFirst.headers.get('last-modified'));
+
+  const demoCached = await fetch(base + '/demo.html', { headers: { 'If-None-Match': demoEtag } });
+  assert.equal(demoCached.status, 304);
+  assert.equal(await demoCached.text(), '');
+
+  const mediaUrl = base + '/media/references/69614b10fa87.mp4';
+  const mediaFirst = await fetch(mediaUrl, { method: 'HEAD' });
+  assert.equal(mediaFirst.status, 200);
+  assert.equal(mediaFirst.headers.get('cache-control'), 'no-cache');
+  const mediaEtag = mediaFirst.headers.get('etag');
+  assert.ok(mediaEtag);
+
+  const mediaCached = await fetch(mediaUrl, { headers: { 'If-None-Match': mediaEtag } });
+  assert.equal(mediaCached.status, 304);
+  assert.equal(await mediaCached.text(), '');
+
+  const staleRange = await fetch(mediaUrl, { headers: { Range: 'bytes=0-15', 'If-Range': 'W/"stale-etag"' } });
+  assert.equal(staleRange.status, 200);
+});

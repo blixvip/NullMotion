@@ -15,19 +15,79 @@ export function byteRange(value, size) {
 }
 
 /**
+ * Build `ETag` and `Last-Modified` headers from `fs.Stats`.
+ */
+export function validators(stats) {
+  const mtimeMs = Math.floor(stats.mtimeMs);
+  return {
+    ETag: `W/"${stats.size.toString(16)}-${mtimeMs.toString(16)}"`,
+    'Last-Modified': new Date(mtimeMs).toUTCString(),
+  };
+}
+
+function matchesEtag(headerValue, etag) {
+  const strongEtag = etag.replace(/^W\//, '');
+  return headerValue.split(',').some(tag => {
+    const trimmed = tag.trim();
+    return trimmed === '*' || trimmed === etag || trimmed === strongEtag;
+  });
+}
+
+/**
+ * Check whether `If-None-Match` or `If-Modified-Since` matches the current validators.
+ */
+export function isNotModified(request, headers) {
+  const ifNoneMatch = request.headers['if-none-match'];
+  if (ifNoneMatch) return matchesEtag(ifNoneMatch, headers.ETag);
+  const ifModifiedSince = request.headers['if-modified-since'];
+  if (ifModifiedSince) {
+    const since = Date.parse(ifModifiedSince);
+    const modified = Date.parse(headers['Last-Modified']);
+    return Number.isFinite(since) && Number.isFinite(modified) && modified <= since;
+  }
+  return false;
+}
+
+/**
  * Stream a local media file to the response, honouring `Range` requests (206) so the browser can seek
- * without reading the whole file. Responds 404 when the file is missing and 416 for a bad range.
+ * without reading the whole file. Responds 404 when the file is missing, 304 when validators match,
+ * and 416 for a bad range.
  */
 export async function streamVideo(request, response, filename, type = 'video/mp4') {
-  let size;
-  try { size = (await stat(filename)).size; } catch {
+  let stats;
+  try { stats = await stat(filename); } catch {
     response.writeHead(404); response.end('Reference unavailable.'); return;
   }
-  const range = request.headers.range ? byteRange(request.headers.range, size) : { start: 0, end: size - 1 };
+  const size = stats.size;
+  const validatorHeaders = validators(stats);
+  if (isNotModified(request, validatorHeaders)) {
+    response.writeHead(304, { ...validatorHeaders, 'Cache-Control': 'no-cache' });
+    response.end();
+    return;
+  }
+  const ifRange = request.headers['if-range'];
+  let useRange = Boolean(request.headers.range);
+  if (useRange && ifRange) {
+    const trimmed = ifRange.trim();
+    if (trimmed.startsWith('"') || trimmed.startsWith('W/')) {
+      useRange = matchesEtag(trimmed, validatorHeaders.ETag);
+    } else {
+      const since = Date.parse(trimmed);
+      const modified = Date.parse(validatorHeaders['Last-Modified']);
+      useRange = Number.isFinite(since) && Number.isFinite(modified) && modified <= since;
+    }
+  }
+  const range = useRange ? byteRange(request.headers.range, size) : { start: 0, end: size - 1 };
   if (!range) { response.writeHead(416, { 'Content-Range': `bytes */${size}` }); response.end(); return; }
-  const headers = { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Content-Length': range.end - range.start + 1, 'Cache-Control': 'private, max-age=3600' };
-  if (request.headers.range) headers['Content-Range'] = `bytes ${range.start}-${range.end}/${size}`;
-  response.writeHead(request.headers.range ? 206 : 200, headers);
+  const headers = {
+    'Content-Type': type,
+    'Accept-Ranges': 'bytes',
+    'Content-Length': range.end - range.start + 1,
+    'Cache-Control': 'no-cache',
+    ...validatorHeaders,
+  };
+  if (useRange) headers['Content-Range'] = `bytes ${range.start}-${range.end}/${size}`;
+  response.writeHead(useRange ? 206 : 200, headers);
   if (request.method === 'HEAD' || size === 0) { response.end(); return; }
   const stream = createReadStream(filename, range);
   stream.on('error', () => response.destroy());

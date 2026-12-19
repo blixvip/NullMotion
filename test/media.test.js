@@ -80,7 +80,7 @@ test('streamVideo serves complete files, partial ranges, HEAD, and errors', asyn
   assert.equal(full.headers.get('content-type'), 'video/mp4');
   assert.equal(full.headers.get('accept-ranges'), 'bytes');
   assert.equal(full.headers.get('content-length'), String(contents.length));
-  assert.equal(full.headers.get('cache-control'), 'private, max-age=3600');
+  assert.equal(full.headers.get('cache-control'), 'no-cache');
   assert.deepEqual(Buffer.from(await full.arrayBuffer()), contents);
 
   const empty = await fetch(base + '/empty');
