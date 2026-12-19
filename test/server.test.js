@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createApp } from '../server.js';
+import { writeFfmpegStub } from './ffmpeg-stub.mjs';
 
 test('public workspace is standalone, read-only, and serves its own previews', async t => {
   const server = createApp().listen(0, '127.0.0.1');
@@ -173,12 +174,9 @@ test('reference audio routes support HEAD and byte ranges and reject unavailable
 
 
 test('reference audio route extracts missing audio once and handles extraction failures', async t => {
-  if (process.platform === 'win32') return t.skip('Uses a temporary POSIX ffmpeg executable');
-
   const mediaDirectory = fileURLToPath(new URL('../.local-media/', import.meta.url));
   const fixtureDirectory = await mkdtemp(path.join(os.tmpdir(), 'nullmotion-route-ffmpeg-'));
   const bin = path.join(fixtureDirectory, 'bin');
-  const executable = path.join(bin, 'ffmpeg');
   const count = path.join(fixtureDirectory, 'invocations');
   const originalPath = process.env.PATH;
   const suffix = String(process.pid);
@@ -205,12 +203,7 @@ test('reference audio route extracts missing audio once and handles extraction f
     await rm(fixtureDirectory, { recursive: true, force: true });
   });
 
-  await writeFile(executable, `#!/bin/sh
-for argument do output="$argument"; done
-printf 'x' >> "${count}"
-printf 'generated-aac' > "$output"
-`);
-  await chmod(executable, 0o755);
+  await writeFfmpegStub(bin, { countFile: count, countChar: 'x', data: 'generated-aac' });
   process.env.PATH = bin;
 
   const base = `http://127.0.0.1:${server.address().port}`;
@@ -224,11 +217,7 @@ printf 'generated-aac' > "$output"
   assert.equal(await cached.text(), 'generated-aac');
   assert.equal(await readFile(count, 'utf8'), 'x');
 
-  await writeFile(executable, `#!/bin/sh
-for argument do output="$argument"; done
-printf 'partial' > "$output"
-exit 1
-`);
+  await writeFfmpegStub(bin, { countFile: count, fail: true });
   const failed = await fetch(base + `/media/references/${failureId}.aac`);
   assert.equal(failed.status, 404);
   assert.equal((await failed.json()).error, 'Audio unavailable.');

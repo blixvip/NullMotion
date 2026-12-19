@@ -6,6 +6,7 @@ import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/pr
 import os from 'node:os';
 import path from 'node:path';
 import { byteRange, extractAudio, streamVideo } from '../media.js';
+import { writeFfmpegStub } from './ffmpeg-stub.mjs';
 
 test('byte ranges parse closed, open-ended, and suffix requests', () => {
   const cases = [
@@ -141,12 +142,9 @@ test('streamVideo serves complete files, partial ranges, HEAD, and errors', asyn
 
 
 test('extractAudio reuses cached files and shares concurrent extraction', async t => {
-  if (process.platform === 'win32') return t.skip('Uses a temporary POSIX ffmpeg executable');
-
   const directory = await mkdtemp(path.join(os.tmpdir(), 'nullmotion-ffmpeg-'));
   const bin = path.join(directory, 'bin');
   await mkdir(bin);
-  const executable = path.join(bin, 'ffmpeg');
   const video = path.join(directory, 'source.mp4');
   const audio = path.join(directory, 'result.aac');
   const count = path.join(directory, 'invocations');
@@ -157,12 +155,7 @@ test('extractAudio reuses cached files and shares concurrent extraction', async 
     await rm(directory, { recursive: true, force: true });
   });
 
-  await writeFile(executable, `#!/bin/sh
-for argument do output="$argument"; done
-printf '1' >> "${count}"
-printf 'aac-data' > "$output"
-`);
-  await chmod(executable, 0o755);
+  await writeFfmpegStub(bin, { countFile: count, countChar: '1', data: 'aac-data' });
   process.env.PATH = bin;
 
   const first = extractAudio(video, audio);
@@ -174,11 +167,7 @@ printf 'aac-data' > "$output"
   assert.equal(await extractAudio(video, audio), true);
 
   const failedAudio = path.join(directory, 'failed.aac');
-  await writeFile(executable, `#!/bin/sh
-for argument do output="$argument"; done
-printf 'partial' > "$output"
-exit 1
-`);
+  await writeFfmpegStub(bin, { countFile: count, data: 'partial', fail: true });
   assert.equal(await extractAudio(video, failedAudio), false);
   await assert.rejects(stat(failedAudio + '.part'), { code: 'ENOENT' });
 
