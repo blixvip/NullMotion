@@ -39,6 +39,14 @@
     });
   }
 
+  function safeHttpUrl(value) {
+    if (!value) return "";
+    try {
+      var url = new URL(String(value), API);
+      return ["http:", "https:"].includes(url.protocol) ? url.href : "";
+    } catch (error) { return ""; }
+  }
+
   async function api(path, options) {
     options = options || {};
     var headers = Object.assign({}, options.headers || {});
