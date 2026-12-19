@@ -281,10 +281,9 @@ body.null-ai-dock-open .null-ai-splitter { display: block; }
 }
 
 @media (max-width: 560px) {
-  .null-site-topbar { gap: 2px; overflow: hidden; }
-  .null-shell-nav { overflow-x: auto; scrollbar-width: none; }
-  .null-shell-nav::-webkit-scrollbar { display: none; }
-  .null-shell-link { min-width: 42px; flex: 0 0 42px; }
+  .null-site-topbar { flex-wrap: wrap; height: auto; min-height: 52px; padding-top: 6px; padding-bottom: 6px; gap: 4px 2px; overflow: hidden; }
+  .null-shell-nav { order: 3; flex: 1 0 100%; justify-content: space-between; overflow-x: visible; }
+  .null-shell-link { min-width: 40px; flex: 0 1 42px; }
   .null-shell-link .null-shell-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
   .null-shell-ai-toggle { margin-left: auto; }
   .null-ai-dock-head { align-items: stretch; flex-direction: column; }
