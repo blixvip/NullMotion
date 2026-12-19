@@ -58,7 +58,7 @@ page turns them into each beat's start time:
   no cut there, the second beat starts at 55%.
 - **Any other beat count:** the beats split the section evenly.
 
-The starts are computed in `beatStarts()` in `public/demo.mjs`; beats are not individually
+The starts are computed in `beatStarts()` in `public/sections.mjs`; beats are not individually
 hand-timed in the file today (there is no per-beat `at` field on `main`). To change when a
 draft switches, change the beats or split the section into more sections.
 

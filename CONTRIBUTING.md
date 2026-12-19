@@ -57,6 +57,7 @@ npm run check      # syntax-checks every UI file and blocks hardcoded local comp
 ## Where things live
 
 - `public/demo.*`: the preview page and MP4 exporter (the homepage)
+- `public/sections.mjs`: section and beat timing (`planSections()`, `beatStarts()`), pure functions, tested in `test/sections.test.js`
 - `public/drafts.mjs`: the HyperFrames draft engine. New beat kinds go here.
 - `server.js`, `media.js`: static server, byte-range streaming, audio extraction
 - `scripts/`: import, section planning, showcase, waveforms, checks

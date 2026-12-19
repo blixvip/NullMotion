@@ -164,13 +164,14 @@ Stuck on something else? Ask in the **[Discord](https://discord.gg/grokbot)** or
 
 ```
 public/demo.html · demo.mjs · demo.css   the preview page and exporter
+public/sections.mjs                      section and beat timing (planSections, beatStarts)
 public/drafts.mjs                        HyperFrames draft engine (beat kinds)
 public/scraps.mjs                        hand-built drafts for the Interface reference
 public/editor.*                          the earlier launch editor, at /editor
 showcase/                                the three published references
 scripts/                                 import, sections, showcase, waveforms, checks
 server.js · media.js                     static server, media streaming, audio extraction
-test/                                    server, media and editor tests
+test/                                    server, media, sections, policy, and editor tests
 ```
 
 ```sh
