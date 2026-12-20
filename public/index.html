@@ -1561,8 +1561,39 @@
       { key:"overlay", title:"Overlays", wide:false },
     ];
 
+    const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const visiblePreviews = new Set();
+    let previewObserver = null;
+
+    function syncPreviewPlayback(preview) {
+      const iframe = preview.querySelector("iframe");
+      try {
+        const timeline = iframe?.contentWindow?.gsap?.globalTimeline;
+        if (!timeline) return;
+        if (prefersReducedMotion || document.hidden || !visiblePreviews.has(preview)) timeline.pause();
+        else timeline.resume();
+      } catch (_) {}
+    }
+
+    function syncAllPreviews() {
+      root.querySelectorAll(".preview").forEach(syncPreviewPlayback);
+    }
+
+    document.addEventListener("visibilitychange", syncAllPreviews);
+
     const root = document.getElementById("sections");
     function renderTemplateCatalog() {
+      previewObserver?.disconnect();
+      previewObserver = typeof IntersectionObserver === "function"
+        ? new IntersectionObserver((entries) => {
+            entries.forEach(entry => {
+              if (entry.isIntersecting) visiblePreviews.add(entry.target);
+              else visiblePreviews.delete(entry.target);
+              syncPreviewPlayback(entry.target);
+            });
+          }, { threshold: 0.05 })
+        : null;
+      visiblePreviews.clear();
       root.replaceChildren();
       if (!T.length) {
         root.innerHTML = '<div class="template-empty"><h2>Your library is empty</h2><p>Add an authored template or restore one you removed.</p><button class="header-action primary" id="emptyAddTemplate" type="button">Add template</button></div>';
@@ -1599,11 +1630,14 @@
         card.dataset.templateDir = t.dir;
         const qualityStatus = ["approved", "legacy", "needs-review"].includes(t.qualityStatus) ? t.qualityStatus : "needs-review";
         const qualityLabel = qualityStatus === "approved" ? "Approved" : qualityStatus === "legacy" ? "Needs polish" : "Needs review";
+        const previewSrc = prefersReducedMotion
+          ? (t.preview?.playerPath || `${t.dir}/index.html`).replace(/#play$/, "")
+          : (t.preview?.playerPath || `${t.dir}/index.html#play`);
         card.innerHTML = `
           <span class="template-quality ${qualityStatus}">${qualityLabel}</span>
           <button class="template-delete" type="button" aria-label="Remove ${escapeHtml(t.name)}" title="Remove template"><svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4.5 6h11M8 3.5h4M6.5 6l.6 10h5.8l.6-10M8.5 8.5v5M11.5 8.5v5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
           <div class="preview" data-w="${t.w}" data-h="${t.h}">
-            <iframe src="${t.preview?.playerPath || `${t.dir}/index.html#play`}" scrolling="no" loading="lazy" title="${escapeHtml(t.name)} motion preview"></iframe>
+            <iframe src="${previewSrc}" scrolling="no" loading="lazy" title="${escapeHtml(t.name)} motion preview"></iframe>
             <div class="overlay">
               <button class="ovBtn useBtn" type="button" title="Load this template into the motion composer">Work</button>
               <a class="ovBtn downloadBtn" href="${templateSourceUrl(t)}" download="${escapeHtml(t.id)}.html" title="Download portable authored HTML">Source</a>
@@ -1617,7 +1651,11 @@
         card.querySelector(".downloadBtn").onclick = (e) => e.stopPropagation();
         card.querySelector(".tag").onclick = (e) => { e.stopPropagation(); openModal(t); };
         card.querySelector(".template-delete").onclick = (e) => { e.stopPropagation(); deleteTemplate(t); };
-        card.querySelector(".preview").onclick = () => openModal(t);
+        const preview = card.querySelector(".preview");
+        preview.onclick = () => openModal(t);
+        preview.querySelector("iframe").addEventListener("load", () => syncPreviewPlayback(preview));
+        if (previewObserver) previewObserver.observe(preview);
+        else visiblePreviews.add(preview);
         grid.appendChild(card);
       });
       root.appendChild(el);
