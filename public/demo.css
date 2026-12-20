@@ -65,13 +65,19 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .download-button:hover { opacity: .9; }
 .download-button:disabled { opacity: .7; cursor: progress; }
 .download-button svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.download-menu { position: absolute; right: 0; top: 40px; z-index: 10; width: 260px; padding: 6px; border-radius: 12px; background: #161618; box-shadow: 0 0 0 1px var(--line), 0 20px 50px -20px #000; }
+.download-menu { position: absolute; right: 0; top: 40px; z-index: 10; width: 280px; max-width: calc(100vw - 32px); padding: 6px; border-radius: 12px; background: #161618; box-shadow: 0 0 0 1px var(--line), 0 20px 50px -20px #000; }
 .download-menu[hidden] { display: none; }
 .download-menu button { display: block; width: 100%; padding: 9px 10px; border-radius: 8px; text-align: left; }
 .download-menu button:hover { background: #202023; }
 .download-menu button:focus-visible { background: #202023; outline: 2px solid var(--accent); outline-offset: 2px; }
 .download-menu strong { display: block; font-size: 12px; font-weight: 500; }
 .download-menu span { display: block; margin-top: 2px; font-size: 11px; color: var(--muted); }
+.export-settings { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-top: 6px; padding: 8px 6px 4px; border-top: 1px solid var(--line); }
+.export-field { display: flex; flex-direction: column; gap: 4px; }
+.export-field span { margin-top: 0; font-size: 10px; color: var(--muted); letter-spacing: .02em; text-transform: uppercase; }
+.export-field select { width: 100%; height: 28px; padding: 0 6px; border: 1px solid var(--line); border-radius: 6px; background: #0f0f11; color: var(--text); font: 500 11px Inter, system-ui, sans-serif; cursor: pointer; }
+.export-field select:hover { border-color: #3a3a3f; }
+.export-field select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 
 /* Every reference, below the fold */
