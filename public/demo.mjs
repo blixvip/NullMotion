@@ -2,6 +2,7 @@ import { buildScrap, scrapNames } from './scraps.mjs';
 import { buildDraft } from './drafts.mjs';
 import { HAND_BUILT, planSections } from './sections.mjs';
 import { coverCrop } from './export-geometry.mjs';
+import { DEFAULT_EXPORT_SETTINGS, normalizeExportSettings, pickSourceFramerate, resolveSupportedExportConfig } from './export-settings.mjs';
 
 // The full reference plays on top; below it, the super-simple HyperFrames drafts it grew
 // from — one per section. The draft for the section on screen follows the film exactly;
@@ -12,6 +13,7 @@ const video = $('final-video');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 let references = [], drafts = { aliases: {}, drafts: {} }, bounds = {}, cuts = {}, current = null, duration = 1;
 let sections = [], clock = performance.now(), dragging = false, exporting = null;
+let fpsTouched = false, fpsProbe = null;
 
 const clockText = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 const preciseText = t => `${clockText(t)}.${Math.floor((t % 1) * 10)}`;
@@ -122,7 +124,37 @@ function load(reference) {
   history.replaceState(null, '', reference.id === HAND_BUILT.id ? '/' : `/?v=${encodeURIComponent(reference.id)}`);
   buildSections();
   syncPlayButton();
+  syncSourceFps(reference);
   if (!reducedMotion) playPreview();
+}
+
+function syncSourceFps(reference) {
+  if (fpsTouched) return;
+  const select = $('export-fps');
+  if (!select) return;
+  if (Number.isFinite(reference?.fps) && reference.fps > 0) {
+    select.value = String(pickSourceFramerate(reference.fps));
+    return;
+  }
+  select.value = String(DEFAULT_EXPORT_SETTINGS.framerate);
+  if (typeof video.requestVideoFrameCallback !== 'function') return;
+  const targetId = reference.id;
+  if (fpsProbe !== null) video.cancelVideoFrameCallback?.(fpsProbe);
+  let prev = null;
+  const sample = (_now, meta) => {
+    fpsProbe = null;
+    if (fpsTouched || current?.id !== targetId) return;
+    if (prev && meta.mediaTime > prev.mediaTime && meta.presentedFrames > prev.presentedFrames) {
+      const fps = (meta.presentedFrames - prev.presentedFrames) / (meta.mediaTime - prev.mediaTime);
+      if (fps > 10 && fps < 240) {
+        select.value = String(pickSourceFramerate(fps));
+        return;
+      }
+    }
+    prev = { mediaTime: meta.mediaTime, presentedFrames: meta.presentedFrames };
+    fpsProbe = video.requestVideoFrameCallback(sample);
+  };
+  fpsProbe = video.requestVideoFrameCallback(sample);
 }
 
 // ---------- Controls ----------
@@ -257,15 +289,22 @@ new ResizeObserver(layout).observe($('stage'));
 // at that frame's exact time, and the result is encoded at a high bitrate with the frame's
 // own timestamp (WebCodecs + mp4-muxer). The film's audio is added from the reference.
 // The frame is the film plus the drafts and their names, with a thin margin of page.
-const EXPORT_WIDTH = 1920, EXPORT_MARGIN = 20;
-function exportGeometry() {
+const EXPORT_WIDTH = DEFAULT_EXPORT_SETTINGS.width, EXPORT_MARGIN = 20;
+function readExportSettings() {
+  return normalizeExportSettings({
+    width: $('export-width')?.value,
+    framerate: $('export-fps')?.value,
+    quality: $('export-quality')?.value,
+  });
+}
+function exportGeometry(targetWidth = EXPORT_WIDTH) {
   const film = document.querySelector('.final').getBoundingClientRect(), strip = $('strip').getBoundingClientRect();
   const left = film.left - EXPORT_MARGIN, top = film.top - EXPORT_MARGIN;
-  const scale = EXPORT_WIDTH / (film.width + EXPORT_MARGIN * 2);
+  const scale = targetWidth / (film.width + EXPORT_MARGIN * 2);
   const map = rect => ({ x: (rect.left - left) * scale, y: (rect.top - top) * scale, w: rect.width * scale, h: rect.height * scale });
   const playhead = $('playhead').getBoundingClientRect();
   return {
-    scale, width: EXPORT_WIDTH, height: Math.round((strip.bottom - film.top + EXPORT_MARGIN * 2) * scale / 2) * 2,
+    scale, width: targetWidth, height: Math.round((strip.bottom - film.top + EXPORT_MARGIN * 2) * scale / 2) * 2,
     film: map(film), layout: spans(), stripLeft: (strip.left - left) * scale, playheadTop: (playhead.top - top) * scale, playheadHeight: playhead.height * scale,
     cards: sections.map(section => map(section.card.getBoundingClientRect())),
     names: sections.map(section => map(section.segment.querySelector('.seg-name').getBoundingClientRect()))
@@ -344,19 +383,24 @@ async function exportPreview(start = 0, end = Infinity, suffix = 'null-preview')
   if (!('VideoEncoder' in window) || !('requestVideoFrameCallback' in HTMLVideoElement.prototype)) {
     $('download-label').textContent = 'Needs Chrome or Edge'; setTimeout(() => { $('download-label').textContent = 'Download'; }, 2500); return;
   }
-  const reference = current, geometry = exportGeometry(), wasPlaying = !video.paused;
+  const reference = current, wasPlaying = !video.paused;
   start = Math.max(0, start); end = Math.min(reference.duration, end);
   if (!(end > start)) return;
-  const videoConfig = { codec: 'avc1.640033', width: geometry.width, height: geometry.height, bitrate: 24e6, framerate: 30, latencyMode: 'quality', avc: { format: 'avc' } };
-  if (typeof VideoEncoder.isConfigSupported === 'function') {
-    const videoSupport = await VideoEncoder.isConfigSupported(videoConfig);
-    if (!videoSupport?.supported) {
-      $('download-label').textContent = 'H.264 export unsupported';
-      setTimeout(() => { $('download-label').textContent = 'Download'; }, 3000);
-      return;
-    }
+  const requested = readExportSettings();
+  const resolved = await resolveSupportedExportConfig(
+    width => exportGeometry(width),
+    requested,
+    typeof VideoEncoder.isConfigSupported === 'function' ? config => VideoEncoder.isConfigSupported(config) : null
+  );
+  if (!resolved) {
+    $('download-label').textContent = 'H.264 export unsupported';
+    setTimeout(() => { $('download-label').textContent = 'Download'; }, 3000);
+    return;
   }
-  exporting = true; $('download').disabled = true; $('download-label').textContent = 'Preparing…';
+  const { geometry, videoConfig, settings: activeSettings, fallback: usedFallback } = resolved;
+  const targetFps = activeSettings.framerate;
+  exporting = true; $('download').disabled = true;
+  $('download-label').textContent = usedFallback ? `Using ${geometry.width}px · ${targetFps}fps…` : 'Preparing…';
   let writable = null, writableClosed = false;
   if (typeof window.showSaveFilePicker === 'function') {
     try {
@@ -400,10 +444,12 @@ async function exportPreview(start = 0, end = Infinity, suffix = 'null-preview')
     // Capture every decoded frame. If encoding falls behind, pause the hidden film until it
     // catches up, so no frame is ever skipped.
     const queue = []; let ended = false, lastKey = -Infinity, lastTime = -1, working = false, wake = null, visibleStallMs = 0;
+    // Allow 20% frame-interval jitter so 29.97/30fps sources never drop frames while 60fps sources decimate cleanly at 30fps.
+    const minFrameStep = (1 / targetFps) * 0.8;
     const capture = (now, meta) => {
       visibleStallMs = 0;
       if (meta.mediaTime >= end - 1e-3) { ended = true; film.pause(); wake?.(); return; }
-      if (meta.mediaTime > lastTime) { lastTime = meta.mediaTime; queue.push({ time: meta.mediaTime, frame: new VideoFrame(film, { timestamp: Math.round(meta.mediaTime * 1e6) }) }); }
+      if (lastTime < 0 || meta.mediaTime - lastTime >= minFrameStep) { lastTime = meta.mediaTime; queue.push({ time: meta.mediaTime, frame: new VideoFrame(film, { timestamp: Math.round(meta.mediaTime * 1e6) }) }); }
       if (queue.length >= 2) film.pause();
       if (!ended) film.requestVideoFrameCallback(capture);
       wake?.();
@@ -434,7 +480,7 @@ async function exportPreview(start = 0, end = Infinity, suffix = 'null-preview')
       const { time, frame } = queue.shift();
       await drawExportFrame(context, geometry, frame, time); frame.close();
       const offset = time - start;
-      const output = new VideoFrame(canvas, { timestamp: Math.round(offset * 1e6) });
+      const output = new VideoFrame(canvas, { timestamp: Math.round(offset * 1e6), duration: Math.round(1e6 / targetFps) });
       const keyFrame = offset - lastKey >= 2; if (keyFrame) lastKey = offset;
       encoder.encode(output, { keyFrame }); output.close();
       while (encoder.encodeQueueSize > 4) await new Promise(resolve => setTimeout(resolve, 5));
@@ -453,7 +499,7 @@ async function exportPreview(start = 0, end = Infinity, suffix = 'null-preview')
     queue.forEach(item => item.frame.close());
     if (failure) throw failure;
     await encoder.flush();
-    if (exportAudio) { $('download-label').textContent = 'Adding sound…'; await encodeAudio(exportAudio, muxer, start, Math.min(end, lastTime + 1 / 30)); }
+    if (exportAudio) { $('download-label').textContent = 'Adding sound…'; await encodeAudio(exportAudio, muxer, start, Math.min(end, lastTime + 1 / targetFps)); }
     muxer.finalize();
     if (writable) {
       await writable.close();
@@ -495,6 +541,7 @@ $('download-section').addEventListener('click', () => {
   if (section) exportPreview(section.start, section.end, 'section');
 });
 $('download-final').addEventListener('click', () => { toggleMenu(false); if (current) save(current.src, `${fileName(current)}.mp4`); });
+$('export-fps')?.addEventListener('change', () => { fpsTouched = true; });
 document.addEventListener('click', event => { if (!event.target.closest('.download')) toggleMenu(false); });
 document.addEventListener('keydown', event => { if (event.key === 'Escape' && !$('download-menu').hidden) toggleMenu(false); });
 

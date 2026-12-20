@@ -22,6 +22,30 @@
       <button role="menuitem" id="download-all"><strong>Whole preview</strong><span>Final film and its drafts in one MP4 · Chrome / Edge</span></button>
       <button role="menuitem" id="download-section"><strong>Current section</strong><span>The section under the playhead, as an MP4 from 0:00</span></button>
       <button role="menuitem" id="download-final"><strong>Final film only</strong><span>The original reference video</span></button>
+      <div class="export-settings" id="export-settings" aria-label="MP4 export settings">
+        <label class="export-field">
+          <span>Width</span>
+          <select id="export-width" aria-label="Export width">
+            <option value="1280">1280</option>
+            <option value="1920" selected>1920</option>
+            <option value="3840">3840</option>
+          </select>
+        </label>
+        <label class="export-field">
+          <span>FPS</span>
+          <select id="export-fps" aria-label="Export frame rate">
+            <option value="30" selected>30</option>
+            <option value="60">60</option>
+          </select>
+        </label>
+        <label class="export-field">
+          <span>Quality</span>
+          <select id="export-quality" aria-label="Export quality">
+            <option value="standard">Standard</option>
+            <option value="high" selected>High</option>
+          </select>
+        </label>
+      </div>
     </div>
   </div>
 </header>
