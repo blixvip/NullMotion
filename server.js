@@ -2,7 +2,7 @@ import http from 'node:http';
 import { mkdir, readFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { streamVideo, extractAudio } from './media.js';
+import { streamVideo, extractAudio, validators, isNotModified } from './media.js';
 import { curateReferences } from './public/reference-policy.mjs';
 
 const root = fileURLToPath(new URL('./public/', import.meta.url));
@@ -57,8 +57,15 @@ async function serveFile(response, request, directory, pathname) {
     if (relative.startsWith('..') || path.isAbsolute(relative) || !mime[path.extname(filename)]) {
       return json(response, 403, { error: 'Forbidden.' });
     }
+    const fileStat = await stat(canonicalFile);
+    const validatorHeaders = validators(fileStat);
+    if (isNotModified(request, validatorHeaders)) {
+      response.writeHead(304, validatorHeaders);
+      response.end();
+      return;
+    }
     const data = await readFile(canonicalFile);
-    response.writeHead(200, { 'Content-Type': mime[path.extname(filename)], 'Content-Length': data.length });
+    response.writeHead(200, { 'Content-Type': mime[path.extname(filename)], 'Content-Length': data.length, ...validatorHeaders });
     response.end(request.method === 'HEAD' ? undefined : data);
   } catch (error) {
     json(response, error.code === 'ENOENT' || error.code === 'ENOTDIR' ? 404 : 500, { error: 'File unavailable.' });
