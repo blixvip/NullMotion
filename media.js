@@ -105,7 +105,7 @@ export function extractAudio(video, audio) {
       try { await stat(audio); return true; } catch {}
       const partial = audio + '.part';
       const ok = await new Promise(resolve => {
-        const ffmpeg = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-i', video, '-vn', '-c:a', 'aac', '-b:a', '192k', '-f', 'adts', partial]);
+        const ffmpeg = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-i', video, '-vn', '-c:a', 'aac', '-b:a', '192k', '-f', 'adts', partial], { shell: process.platform === 'win32' });
         ffmpeg.on('error', () => resolve(false));
         ffmpeg.on('close', code => resolve(code === 0));
       });
